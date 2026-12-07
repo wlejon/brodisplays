@@ -57,7 +57,7 @@ Requires CMake 3.24+ and a C++20 compiler.
 
 ```bash
 # Linux (Debian/Ubuntu; Arch: wayland libxcb libxau glib2)
-sudo apt install cmake ninja-build pkg-config libwayland-dev wayland-scanner++ \
+sudo apt install cmake ninja-build pkg-config libwayland-dev libwayland-bin \
     libxcb1-dev libxcb-randr0-dev libxau-dev libglib2.0-dev
 cmake -B build-release -G Ninja -DCMAKE_BUILD_TYPE=Release
 cmake --build build-release --parallel 4

@@ -94,25 +94,30 @@ Stated honestly, what was verified where:
 ```
 include/brodisplays/
   brodisplays.h              # Umbrella header
+  api.h                      # Bronze JavaScript API registration entry point
   display_service.h          # Abstract DisplayService & DisplayServiceConfig
   backlight.h                # BacklightManager (Linux panel brightness & inotify)
   edid.h                     # Standalone EDID parser API
   event_queue.h              # Thread-safe MessageQueue & DisplayEvent variant
   types.h                    # DisplayInfo, DisplayMode, Geometry, Scale, Results
 src/
+  api/                       # Bronze JavaScript binding (brodisplays_api)
   common/
     edid.cpp                 # EDID base checksum & descriptor decoding
     revert_timer.h/.cpp      # RevertManager background countdown timer & rollback
     color_temperature.h/.cpp # Kelvin to RGB gains (shared by all gamma paths)
+    backlight_types.cpp      # Backlight curve math & shared helpers
     types.cpp                # Result formatting & helpers
   win/
     win_display_service.h/.cpp # CCD + GDI display service
     win_events.h/.cpp        # Hidden top-level watcher window + message pump
     win_gamma.h/.cpp         # Kelvin-to-gamma ramp calculator
+    win_backlight.cpp        # Windows BacklightManager stub (returns nullptr)
   linux/
     drm_sysfs_backend.h/.cpp     # Headless /sys/class/drm parser
     linux_display_service.h/.cpp # Priority dispatcher (Wayland -> X11 -> DRM)
     wayland_backend.h/.cpp       # wlr-output-management & wl_output backend
+    wayland_internal.h           # Shared Wayland backend internal structures
     wayland_gamma.cpp            # wlr-gamma-control night light
     desktop_night_light.h/.cpp   # KWin / GNOME night light over D-Bus (GIO)
     x11_connection.h/.cpp        # Bounded XCB connection + watchdog
@@ -189,10 +194,15 @@ its `main` branch (or the commit named in the top-level project's
 `cmake/bro_lock.cmake`), fetched at configure time (override with
 `-DFETCHCONTENT_SOURCE_DIR_BRODISPLAYS=<path>`).
 
-- `BRODISPLAYS_ENABLE_API` (default `ON` in top-level builds): builds the
-  Bronze JavaScript binding (`bronze`, with `brass`, resolved the same way).
+- `BRODISPLAYS_BUILD_TESTS` (default `ON` in top-level builds, `OFF` embedded):
+  builds the ctest suite.
+- `BRODISPLAYS_ENABLE_API` (default `ON` in top-level builds, `OFF` embedded):
+  builds the Bronze JavaScript binding (`brodisplays_api`, resolving `bronze`
+  and `brass` via `cmake/bro_deps.cmake`).
 - `BRODISPLAYS_WITH_GIO` (Linux, default `ON` when `gio-2.0` is found): enables
   KDE/GNOME night light control and logind `SetBrightness` over D-Bus.
+- `BRODISPLAYS_COVERAGE` (default `OFF`): enables atomic gcov coverage
+  instrumentation on top-level GCC/Clang builds.
 
 ## Test Suite
 
@@ -206,11 +216,15 @@ A plain `ctest` run never modifies the user's visible display configuration:
 | `test_event_queue` | MPSC `MessageQueue` push, drain, timeout waiting, and wake callback notification |
 | `test_revert_timer` | Timer loop countdown ticks, cancel on confirm, rollback on expiry, and destructor auto-rollback |
 | `test_backlight_curves` | Linear and perceptual gamma-2.2 curve conversions and normalization |
+| `test_win_query` | Windows CCD/GDI display enumeration, modes, DPI, and EDID queries |
+| `test_win_events` | Windows display-change watcher window and event delivery |
+| `test_mac_query` | macOS CoreGraphics/IOKit display enumeration, modes, Retina scale, and EDID queries |
 | `test_linux_query` | Querying outputs, modes, and geometry against the active backend (Wayland, X11, or DRM sysfs) |
 | `test_linux_drm_sysfs` | Direct headless `/sys/class/drm` parsing (modes, EDID, connector status) |
+| `test_linux_backlight` | Linux `/sys/class/backlight` enumeration and brightness reads/watches (skips without hardware panel) |
 | `test_linux_unresponsive` | Bounded connection timeout (2 s) preventing hangs when display servers stop responding |
 | `test_linux_x11_stopped` | Watchdog recovery when an X11 server is paused (`SIGSTOP`) mid-session |
-| `brodisplays_test_api` | Standalone Bronze JavaScript API bindings with GC stress testing |
+| `brodisplays_test_api`, `brodisplays_test_api_gc_stress` | Standalone Bronze JavaScript API bindings and GC stress/poison pass (`BRONZE_GC_STRESS=1;BRONZE_GC_POISON=1`) |
 
 ### Mutating Tests (`BRODISPLAYS_TEST_MUTATE=1`)
 
