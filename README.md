@@ -86,6 +86,8 @@ bro_dependency(brodisplays)
 target_link_libraries(my_app PRIVATE brodisplays::brodisplays)
 ```
 
+Options: `BRODISPLAYS_BUILD_TESTS`, `BRODISPLAYS_COVERAGE`, `BRODISPLAYS_WITH_GIO` (Linux D-Bus/GSettings night light & logind brightness), and `BRODISPLAYS_ENABLE_API` (Bronze JS binding `brodisplays_api`, default `ON` when top-level — resolves `bronze` via `bro_dependency()`).
+
 Plain `ctest` never alters live display settings; set
 `BRODISPLAYS_TEST_MUTATE=1` to run mode-switch and gamma tests.
 
