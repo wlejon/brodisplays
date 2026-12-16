@@ -66,6 +66,9 @@ uint32_t BacklightDevice::calculate_raw(double normalized, uint32_t min_b, uint3
     if (max_b <= min_b) {
         return min_b;
     }
+    if (!std::isfinite(normalized)) {
+        return (std::isnan(normalized) || normalized < 0.0) ? min_b : max_b;
+    }
 
     const double clamped_norm = std::clamp(normalized, 0.0, 1.0);
     const double range = static_cast<double>(max_b - min_b);

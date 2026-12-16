@@ -51,6 +51,7 @@ std::string decode_edid_manufacturer_id(uint16_t id_be) {
 }
 
 bool parse_edid(const uint8_t* data, size_t size, EdidInfo& out_info) {
+    out_info = EdidInfo{};
     if (!data || size < 128) return false;
 
     // Check header
@@ -63,18 +64,23 @@ bool parse_edid(const uint8_t* data, size_t size, EdidInfo& out_info) {
         return false;
     }
 
-    out_info.raw_bytes.assign(data, data + size);
+    constexpr size_t kMaxEdidBytes = 256u * 128u;  // 1 base + max 255 extension blocks
+    const size_t clamped_size = size < kMaxEdidBytes ? size : kMaxEdidBytes;
+    out_info.raw_bytes.assign(data, data + clamped_size);
 
     // Manufacturer ID: bytes 8 and 9 (big-endian 16-bit word)
-    uint16_t mfg_raw = static_cast<uint16_t>((data[8] << 8) | data[9]);
+    uint16_t mfg_raw = static_cast<uint16_t>((static_cast<uint32_t>(data[8]) << 8) | data[9]);
     out_info.manufacturer_id = decode_edid_manufacturer_id(mfg_raw);
 
     // Product Code: bytes 10 and 11 (little-endian)
-    out_info.product_code = static_cast<uint16_t>(data[10] | (data[11] << 8));
+    out_info.product_code = static_cast<uint16_t>(data[10] | (static_cast<uint32_t>(data[11]) << 8));
 
     // Serial Number: bytes 12..15 (little-endian)
-    out_info.serial_number = static_cast<uint32_t>(
-        data[12] | (data[13] << 8) | (data[14] << 16) | (data[15] << 24));
+    out_info.serial_number =
+        static_cast<uint32_t>(data[12]) |
+        (static_cast<uint32_t>(data[13]) << 8) |
+        (static_cast<uint32_t>(data[14]) << 16) |
+        (static_cast<uint32_t>(data[15]) << 24);
 
     // Dimensions in cm
     out_info.width_cm = data[0x15];
@@ -83,7 +89,7 @@ bool parse_edid(const uint8_t* data, size_t size, EdidInfo& out_info) {
     // Detailed descriptors at 0x36, 0x48, 0x5A, 0x6C (4 descriptors, 18 bytes each)
     for (size_t d = 0; d < 4; ++d) {
         const uint8_t* desc = data + 0x36 + (d * 18);
-        if (desc[0] == 0 && desc[1] == 0) {
+        if (desc[0] == 0 && desc[1] == 0 && desc[2] == 0) {
             // Display descriptor
             uint8_t tag = desc[3];
             if (tag == 0xFC) {
@@ -100,9 +106,10 @@ std::vector<DisplayMode> extract_edid_modes(const uint8_t* data, size_t size) {
     std::vector<DisplayMode> modes;
     if (!data || size < 128) return modes;
     if (std::memcmp(data, kEdidHeader, 8) != 0) return modes;
+    if (!verify_checksum(data)) return modes;
 
     auto add_mode = [&](uint32_t w, uint32_t h, double rr) {
-        if (w == 0 || h == 0 || rr <= 0.0) return;
+        if (w == 0 || h == 0 || !std::isfinite(rr) || rr <= 0.0 || rr > 1000.0) return;
         // Check for duplicate
         for (const auto& m : modes) {
             if (m.width == w && m.height == h && std::abs(m.refresh_rate - rr) < 0.5) {
@@ -137,7 +144,7 @@ std::vector<DisplayMode> extract_edid_modes(const uint8_t* data, size_t size) {
     for (size_t i = 0; i < 8; ++i) {
         uint8_t b1 = data[0x26 + (i * 2)];
         uint8_t b2 = data[0x26 + (i * 2) + 1];
-        if (b1 == 0x01 && b2 == 0x01) continue; // Unused slot
+        if ((b1 == 0x01 && b2 == 0x01) || (b1 == 0x00 && b2 == 0x00)) continue; // Unused slot
 
         uint32_t w = (static_cast<uint32_t>(b1) + 31) * 8;
         uint8_t aspect_bits = (b2 >> 6) & 0x03;
@@ -168,7 +175,8 @@ std::vector<DisplayMode> extract_edid_modes(const uint8_t* data, size_t size) {
         uint32_t v_total = v_active + v_blank;
 
         if (h_total > 0 && v_total > 0) {
-            double rr = static_cast<double>(pixel_clock) / static_cast<double>(h_total * v_total);
+            const uint64_t total_px = static_cast<uint64_t>(h_total) * static_cast<uint64_t>(v_total);
+            double rr = static_cast<double>(pixel_clock) / static_cast<double>(total_px);
             add_mode(h_active, v_active, rr);
         }
     }

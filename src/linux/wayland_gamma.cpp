@@ -26,12 +26,14 @@ namespace {
 // A sealed-size memfd holding a gamma table: `size` red, then green, then
 // blue 16-bit entries, a linear ramp scaled by the channel gains.
 int ramp_fd(uint32_t size, double gr, double gg, double gb) {
+    constexpr uint32_t kMaxGammaSize = 65536u;
+    if (size == 0 || size > kMaxGammaSize) return -1;
     std::vector<uint16_t> table(static_cast<size_t>(size) * 3);
     for (uint32_t i = 0; i < size; ++i) {
         const double v = size > 1 ? static_cast<double>(i) / (size - 1) : 1.0;
         table[i] = static_cast<uint16_t>(std::lround(v * gr * 65535.0));
-        table[size + i] = static_cast<uint16_t>(std::lround(v * gg * 65535.0));
-        table[2 * size + i] = static_cast<uint16_t>(std::lround(v * gb * 65535.0));
+        table[static_cast<size_t>(size) + i] = static_cast<uint16_t>(std::lround(v * gg * 65535.0));
+        table[static_cast<size_t>(size) * 2 + i] = static_cast<uint16_t>(std::lround(v * gb * 65535.0));
     }
     int fd = memfd_create("brodisplays-gamma", MFD_CLOEXEC);
     if (fd < 0) return -1;

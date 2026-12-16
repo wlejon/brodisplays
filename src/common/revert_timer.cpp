@@ -41,9 +41,14 @@ void RevertManager::start_temporary(
         wait_for_rollback_locked(lock);
     }
 
+    const auto clamped_timeout = std::clamp(
+        timeout,
+        std::chrono::milliseconds(0),
+        std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::hours(24)));
+
     pending_ = true;
     pending_display_id_ = std::move(display_id);
-    deadline_ = std::chrono::steady_clock::now() + timeout;
+    deadline_ = std::chrono::steady_clock::now() + clamped_timeout;
     rollback_ = std::move(rollback_action);
     persist_ = std::move(persist_action);
     cv_.notify_all();

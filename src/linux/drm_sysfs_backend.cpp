@@ -47,9 +47,11 @@ std::vector<uint8_t> read_binary_file(const fs::path& p) {
     f.seekg(0, std::ios::end);
     std::streamsize size = f.tellg();
     f.seekg(0, std::ios::beg);
-    if (size > 0 && size <= 1024) {
+    if (size > 0 && size <= 32768) {
         data.resize(static_cast<size_t>(size));
         f.read(reinterpret_cast<char*>(data.data()), size);
+        const std::streamsize got = f.gcount();
+        data.resize(got > 0 ? static_cast<size_t>(got) : 0);
     }
     return data;
 }

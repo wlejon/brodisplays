@@ -18,6 +18,7 @@ add_bd_test(test_edid common/test_edid.cpp)
 add_bd_test(test_event_queue common/test_event_queue.cpp)
 add_bd_test(test_revert_timer common/test_revert_timer.cpp)
 add_bd_test(test_backlight_curves common/test_backlight_curves.cpp)
+add_bd_test(test_hardening common/test_hardening.cpp)
 
 # Windows tests
 if(WIN32)
