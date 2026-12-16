@@ -61,7 +61,7 @@ void WaylandBackend::drop_gamma(OutputData* od) {
 bool WaylandBackend::probe_gamma(std::unique_lock<std::recursive_mutex>& lock) {
     static const zwlr_gamma_control_v1_listener kListener = {GammaListeners::gamma_size, GammaListeners::failed};
     if (!gamma_manager_) return true;
-    std::vector<std::pair<OutputData*, std::unique_ptr<GammaControl>>> probes;
+    std::vector<std::pair<uint32_t, std::unique_ptr<GammaControl>>> probes;
     for (auto* od : outputs_) {
         if (od->gamma_usable != -1 || !od->done) continue;
         if (od->gamma && !od->gamma->failed) {
@@ -71,14 +71,21 @@ bool WaylandBackend::probe_gamma(std::unique_lock<std::recursive_mutex>& lock) {
         auto g = std::make_unique<GammaControl>();
         g->control = zwlr_gamma_control_manager_v1_get_gamma_control(gamma_manager_, od->output);
         zwlr_gamma_control_v1_add_listener(g->control, &kListener, g.get());
-        probes.emplace_back(od, std::move(g));
+        probes.emplace_back(od->id, std::move(g));
     }
     if (probes.empty()) return true;
     // gamma_size or failed arrives before the sync's reply. The probe never
     // sets a ramp, so letting go of it changes nothing on screen.
     const bool answered = roundtrip(lock);
-    for (auto& [od, g] : probes) {
-        if (answered) od->gamma_usable = (!g->failed && g->size > 0) ? 1 : 0;
+    for (auto& [id, g] : probes) {
+        if (answered) {
+            for (auto* od : outputs_) {
+                if (od->id == id) {
+                    od->gamma_usable = (!g->failed && g->size > 0) ? 1 : 0;
+                    break;
+                }
+            }
+        }
         if (g->control) zwlr_gamma_control_v1_destroy(g->control);
     }
     return answered;

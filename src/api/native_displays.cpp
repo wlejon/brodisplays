@@ -412,9 +412,10 @@ void installDisplaysOnto(Value displaysObj) {
     // bro.displays.applyConfig(config) -> Promise<boolean>
     displays.def("applyConfig", 1, [](Value, std::span<const Value> args) -> Value {
         ArgReader reader(args);
+        ev::Persistent cfgRoot(reader.get(0));
         ev::Persistent promiseP(ev::createPromise());
 
-        if (!reader.isObject(0)) {
+        if (!ev::isObject(cfgRoot.get())) {
             ev::Persistent err(makeError("bro.displays.applyConfig requires a config object"));
             ev::rejectPromise(promiseP.get(), err.get());
             return promiseP.get();
@@ -427,7 +428,7 @@ void installDisplaysOnto(Value displaysObj) {
             return promiseP.get();
         }
 
-        DisplayConfigChange change = parseConfigChange(reader.get(0), service);
+        DisplayConfigChange change = parseConfigChange(cfgRoot.get(), service);
         Result res = service->apply_configuration(change);
         ev::resolvePromise(promiseP.get(), ev::fromBool(res.ok));
         return promiseP.get();
@@ -436,9 +437,11 @@ void installDisplaysOnto(Value displaysObj) {
     // bro.displays.testConfig(config, options?) -> Promise<boolean>
     displays.def("testConfig", 1, [](Value, std::span<const Value> args) -> Value {
         ArgReader reader(args);
+        ev::Persistent cfgRoot(reader.get(0));
+        ev::Persistent optRoot(reader.get(1));
         ev::Persistent promiseP(ev::createPromise());
 
-        if (!reader.isObject(0)) {
+        if (!ev::isObject(cfgRoot.get())) {
             ev::Persistent err(makeError("bro.displays.testConfig requires a config object"));
             ev::rejectPromise(promiseP.get(), err.get());
             return promiseP.get();
@@ -451,20 +454,19 @@ void installDisplaysOnto(Value displaysObj) {
             return promiseP.get();
         }
 
-        DisplayConfigChange change = parseConfigChange(reader.get(0), service);
+        DisplayConfigChange change = parseConfigChange(cfgRoot.get(), service);
 
         // Options: revertAfterMs / timeoutMs / timeout
         std::chrono::milliseconds timeout = std::chrono::seconds(10);
-        if (reader.isObject(1)) {
-            ev::Persistent opt(reader.get(1));
-            if (ArgReader::hasProp(opt.get(), "revertAfterMs")) {
-                double ms = ArgReader::getPropDouble(opt.get(), "revertAfterMs");
+        if (ev::isObject(optRoot.get())) {
+            if (ArgReader::hasProp(optRoot.get(), "revertAfterMs")) {
+                double ms = ArgReader::getPropDouble(optRoot.get(), "revertAfterMs");
                 if (ms > 0) timeout = std::chrono::milliseconds(static_cast<int64_t>(ms));
-            } else if (ArgReader::hasProp(opt.get(), "timeoutMs")) {
-                double ms = ArgReader::getPropDouble(opt.get(), "timeoutMs");
+            } else if (ArgReader::hasProp(optRoot.get(), "timeoutMs")) {
+                double ms = ArgReader::getPropDouble(optRoot.get(), "timeoutMs");
                 if (ms > 0) timeout = std::chrono::milliseconds(static_cast<int64_t>(ms));
-            } else if (ArgReader::hasProp(opt.get(), "timeout")) {
-                double ms = ArgReader::getPropDouble(opt.get(), "timeout");
+            } else if (ArgReader::hasProp(optRoot.get(), "timeout")) {
+                double ms = ArgReader::getPropDouble(optRoot.get(), "timeout");
                 if (ms > 0) timeout = std::chrono::milliseconds(static_cast<int64_t>(ms));
             }
         }
@@ -475,12 +477,14 @@ void installDisplaysOnto(Value displaysObj) {
             return promiseP.get();
         }
 
+        std::shared_ptr<ev::Persistent> prevPromise;
         {
             std::lock_guard lock(g_display_mu);
-            if (g_pending_test_promise && !ev::isUndefined(g_pending_test_promise->get())) {
-                ev::resolvePromise(g_pending_test_promise->get(), ev::fromBool(false));
-            }
+            prevPromise = std::move(g_pending_test_promise);
             g_pending_test_promise = std::make_shared<ev::Persistent>(promiseP.get());
+        }
+        if (prevPromise && !ev::isUndefined(prevPromise->get())) {
+            ev::resolvePromise(prevPromise->get(), ev::fromBool(false));
         }
 
         return promiseP.get();
@@ -574,12 +578,12 @@ void installDisplaysOnto(Value displaysObj) {
         ArgReader reader(args);
         if (reader.count() == 0) return ev::fromBool(false);
 
-        std::lock_guard lock(g_display_mu);
         if (reader.isObject(0)) {
             ev::Persistent objP(reader.get(0));
             double id = ArgReader::getPropDouble(objP.get(), "id", 0.0);
             if (id > 0) {
                 uint64_t targetId = static_cast<uint64_t>(id);
+                std::lock_guard lock(g_display_mu);
                 size_t removed = std::erase_if(g_listeners, [targetId](const auto& l) {
                     return l.id == targetId;
                 });
@@ -590,13 +594,15 @@ void installDisplaysOnto(Value displaysObj) {
         if (reader.isString(0)) {
             std::string event = reader.getString(0);
             if (reader.isFunction(1)) {
-                Value targetCb = reader.get(1);
+                ev::Persistent targetCb(reader.get(1));
+                std::lock_guard lock(g_display_mu);
                 size_t removed = std::erase_if(g_listeners, [&](const auto& l) {
                     return l.event_type == event && l.callback &&
-                           (l.callback->get() == targetCb);
+                           (l.callback->get() == targetCb.get());
                 });
                 return ev::fromBool(removed > 0);
             }
+            std::lock_guard lock(g_display_mu);
             // Remove all for this event type
             size_t removed = std::erase_if(g_listeners, [&](const auto& l) {
                 return l.event_type == event;

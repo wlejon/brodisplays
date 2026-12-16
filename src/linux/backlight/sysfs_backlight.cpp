@@ -173,7 +173,16 @@ int backlight_type_priority(BacklightType type) noexcept {
     }
 }
 
+static bool is_safe_sysfs_name(std::string_view name) {
+    if (name.empty() || name == "." || name == "..") return false;
+    for (char c : name) {
+        if (c == '/' || c == '\\' || c == '\0') return false;
+    }
+    return true;
+}
+
 std::optional<BacklightDevice> read_sysfs_backlight_device(std::string_view name) {
+    if (!is_safe_sysfs_name(name)) return std::nullopt;
     fs::path dev_dir = fs::path("/sys/class/backlight") / std::string(name);
     std::error_code ec;
     if (!fs::is_directory(dev_dir, ec) && !fs::is_symlink(dev_dir, ec)) {
@@ -208,7 +217,7 @@ std::optional<BacklightDevice> read_sysfs_backlight_device(std::string_view name
     dev.sysfs_path = dev_dir.string();
     dev.type = type;
     dev.max_brightness = *max_b;
-    dev.min_brightness = *min_b;
+    dev.min_brightness = std::min(*min_b, dev.max_brightness);
     dev.current_brightness = std::clamp(*cur_b, dev.min_brightness, dev.max_brightness);
     dev.associated_connector = find_associated_connector(name, dev_dir);
     dev.normalized_brightness = dev.to_normalized(dev.current_brightness, BrightnessCurve::Perceptual);
@@ -229,6 +238,9 @@ std::vector<BacklightDevice> enumerate_sysfs_backlight_devices() {
 }
 
 Result direct_sysfs_write_brightness(std::string_view name, uint32_t raw_brightness) {
+    if (!is_safe_sysfs_name(name)) {
+        return Result::failure("Invalid backlight device name");
+    }
     fs::path p = fs::path("/sys/class/backlight") / std::string(name) / "brightness";
     std::ofstream f(p);
     if (!f.is_open()) {
